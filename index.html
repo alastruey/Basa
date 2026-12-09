@@ -13,6 +13,7 @@
 <link rel="icon" href="icon-192.png">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html,body{margin:0}[hidden]{display:none!important}</style>
 <title>BASA Intervalos</title>
+<meta name="claude:search" content="Temporizador de intervalos para circuitos de gimnasio con los colores naranja, negro y marrón de BASA. Configuras ejercicios, descansos y rondas; un número enorme cuenta atrás con pitidos, campana y voz grabada. Parecido a una app de HIIT o Tabata.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* Colores de BASA: blanco, negro, naranja y marrón. En el entrenamiento el fondo entero es el color de la fase. */
@@ -95,6 +96,20 @@ input::-webkit-outer-spin-button,input::-webkit-inner-spin-button{-webkit-appear
 .sd-row select{width:100%;min-width:0;min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--white);color:var(--fg);font:16px var(--f-ui);padding:0 10px}
 .sd-play{width:46px;height:46px;border-radius:50%;background:var(--orange);color:var(--black);display:grid;place-items:center}
 .sd-play svg{width:20px;height:20px;margin-left:2px}
+.vc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;background:var(--surface);border-radius:12px;padding:10px 12px}
+.vc-l{font-weight:600}
+.vc-s{font-size:13px;color:var(--muted)}
+.vc-s.ok{color:var(--brown);font-weight:600}
+.vc-b{grid-column:1/-1;display:grid;grid-template-columns:1.3fr .8fr 1fr 1fr;gap:6px}
+.vc-b button{min-height:42px;border-radius:10px;background:var(--white);border:1px solid var(--line);font-weight:600;font-size:15px}
+.vc-b button:disabled{opacity:.35}
+.vc-rec.on{background:var(--orange);border-color:var(--orange)}
+.vc-del{color:var(--danger)}
+.sd-h3{margin:14px 0 0;font:500 22px var(--f-display)}
+.sd-mine{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;background:var(--surface);border-radius:12px;padding:8px 10px}
+.sd-mine input{min-width:0;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--white);padding:0 10px;font-size:16px}
+.sd-del{min-height:44px;padding:0 10px;color:var(--danger);font-weight:600}
+.flash{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--black);color:var(--white);padding:10px 16px;border-radius:12px;font-weight:600;font-size:15px;z-index:30;max-width:90%;text-align:center}
 .msg{min-height:20px;color:var(--brown);font-size:14px;font-weight:600}
 
 /* ---------- Entrenamiento ---------- */
@@ -192,6 +207,7 @@ html[data-phase="done"]{--phase:var(--white);--on:var(--black);--hi:var(--orange
   <div class="ed-actions"><button class="btn ghost" id="ed-cancel" type="button">Cancelar</button><button class="btn primary" id="ed-save" type="button">Guardar</button></div>
 </main>
 
+<div class="flash" id="r-flash" hidden></div>
 <main id="run" hidden>
   <div class="run-top">
     <button class="ibtn" id="r-exit" type="button" aria-label="Salir"><svg><use href="#i-close"/></svg></button>
@@ -234,6 +250,16 @@ html[data-phase="done"]{--phase:var(--white);--on:var(--black);--hi:var(--orange
     <h2 id="sd-h">Sonidos</h2>
     <p class="hint">Elige el sonido de cada aviso. Toca ▶ para escucharlo.</p>
     <div class="sd-list" id="sd-list"></div>
+    <h3 class="sd-h3">Mis sonidos</h3>
+    <p class="hint">Añade audios cortos (1–3 s), por ejemplo una nota de voz diciendo «Descanso». Aparecerán en las listas de arriba como «Mío: …».</p>
+    <div class="sd-list" id="sd-mine"></div>
+    <div class="row"><label class="btn" for="sd-file">+ Añadir audio</label><input id="sd-file" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac,.caf" hidden></div>
+    <div class="msg" id="sd-msg" role="status"></div>
+    <h3 class="sd-h3">Voz grabada</h3>
+    <p class="hint">Graba cada frase con tu voz o la del entrenador. En cuanto haya alguna grabada, la app usa estas grabaciones en vez de la voz del iPhone y la música no baja. Las frases sin grabar no se dicen. Se activan con el icono del bocadillo.</p>
+    <div class="sd-list" id="vc-list"></div>
+    <input id="vc-file" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac,.caf" hidden>
+    <div class="msg" id="vc-msg" role="status"></div>
     <div class="row"><button class="btn primary" id="sd-close" type="button">Hecho</button></div>
   </div>
 </div>
@@ -321,14 +347,66 @@ $('#bk-close').onclick=()=>{$('#backup').hidden=true;};
 /* ---------- Sonidos ---------- */
 function previewSound(ev){ensureAudio();if(!ctx)return;const t=ctx.currentTime+.05;
   if(ev==='count'){[0,1,2].forEach(i=>SND.count(t+i*.7));}else SND[ev](t);}
-function renderSounds(){const box=$('#sd-list');box.innerHTML='';
+function renderSounds(){renderMine();renderVoice();const box=$('#sd-list');box.innerHTML='';
   EVENTS.forEach(([ev,label])=>{const r=document.createElement('div');r.className='sd-row';const lib=libFor(ev);
     r.innerHTML=`<label for="sd-${ev}">${label}</label><select id="sd-${ev}">${Object.entries(lib).map(([id,o])=>`<option value="${id}">${o.n}</option>`).join('')}</select><button class="sd-play" type="button" aria-label="Escuchar"><svg><use href="#i-play"/></svg></button>`;
     const sel=r.querySelector('select');sel.value=sndId(ev);
     sel.onchange=()=>{S.settings.snd=Object.assign({},S.settings.snd,{[ev]:sel.value});save();previewSound(ev);};
     r.querySelector('.sd-play').onclick=()=>previewSound(ev);box.appendChild(r);});}
-$('#btn-sounds').onclick=()=>{renderSounds();$('#sounds').hidden=false;};
+$('#btn-sounds').onclick=()=>{$('#sd-msg').textContent='';renderSounds();$('#sounds').hidden=false;ensureAudio();};
 $('#sd-close').onclick=()=>{$('#sounds').hidden=true;};
+function renderMine(){const box=$('#sd-mine');box.innerHTML='';
+  if(!CUSTOM.length){box.innerHTML='<p class="hint" style="margin:0">Todavía no has añadido ninguno.</p>';return;}
+  CUSTOM.forEach(c=>{const r=document.createElement('div');r.className='sd-mine';
+    r.innerHTML=`<input id="sd-n-${c.id}" type="text" maxlength="30" aria-label="Nombre del sonido"><button class="sd-play" type="button" aria-label="Escuchar"><svg><use href="#i-play"/></svg></button><button class="sd-del" type="button">Borrar</button>`;
+    const inp=r.querySelector('input');inp.value=c.name;
+    inp.onchange=()=>{c.name=inp.value.trim()||c.name;saveCustom();renderSounds();};
+    r.querySelector('.sd-play').onclick=()=>{ensureAudio();decodeOne(c).then(()=>playBuf(c.id,ctx.currentTime+.05)).catch(()=>{$('#sd-msg').textContent='Este audio no se puede reproducir en este móvil.';});};
+    const del=r.querySelector('.sd-del');
+    del.onclick=()=>{if(!del.dataset.armed){del.dataset.armed='1';del.textContent='¿Seguro?';setTimeout(()=>{if(del.isConnected){delete del.dataset.armed;del.textContent='Borrar';}},3000);return;}
+      CUSTOM=CUSTOM.filter(x=>x!==c);delete BUF[c.id];saveCustom();renderSounds();};
+    box.appendChild(r);});}
+$('#sd-file').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;const msg=$('#sd-msg');
+  if(f.size>1500000){msg.textContent='Ese audio es demasiado largo. Usa uno de pocos segundos.';return;}
+  ensureAudio();const rd=new FileReader();
+  rd.onload=()=>{const b64=String(rd.result).split(',')[1]||'';const c={id:uid(),name:f.name.replace(/\.[^.]+$/,'').slice(0,30)||'Audio',b64};
+    decodeOne(c).then(()=>{CUSTOM.push(c);if(!saveCustom()){CUSTOM.pop();msg.textContent='No queda espacio para guardar más audios. Borra alguno.';return;}
+      msg.textContent='Añadido: '+c.name;renderSounds();playBuf(c.id,ctx.currentTime+.05);})
+    .catch(()=>{msg.textContent='No se pudo leer ese audio. Prueba con un archivo .m4a, .mp3 o .wav.';});};
+  rd.readAsDataURL(f);};
+/* ---------- Grabar frases ---------- */
+let rec=null,upSlot=null;
+const vmsg=t=>{$('#vc-msg').textContent=t;};
+function renderVoice(){const box=$('#vc-list');box.innerHTML='';
+  VSLOTS.forEach(([k,label])=>{const has=!!VOICE[k],recNow=rec&&rec.slot===k;const r=document.createElement('div');r.className='vc-row';
+    r.innerHTML=`<span class="vc-l">${label}</span><span class="vc-s${has?' ok':''}">${recNow?'Grabando…':has?'Grabada':'Sin grabar'}</span>
+      <div class="vc-b"><button type="button" class="vc-rec${recNow?' on':''}">${recNow?'■ Parar':'● Grabar'}</button><button type="button" class="vc-play"${has?'':' disabled'}>▶</button><button type="button" class="vc-up">Subir</button><button type="button" class="vc-del"${has?'':' disabled'}>Borrar</button></div>`;
+    r.querySelector('.vc-rec').onclick=()=>{if(rec){stopRec();return;}startRec(k);};
+    r.querySelector('.vc-play').onclick=()=>{ensureAudio();if(VBUF[k])playEntry(VBUF[k],ctx.currentTime+.05);else decodeB64(VOICE[k]).then(e=>{VBUF[k]=e;playEntry(e,ctx.currentTime+.05);}).catch(()=>vmsg('No se puede reproducir esa grabación.'));};
+    r.querySelector('.vc-up').onclick=()=>{upSlot=k;$('#vc-file').click();};
+    const del=r.querySelector('.vc-del');
+    del.onclick=()=>{if(!del.dataset.armed){del.dataset.armed='1';del.textContent='¿Seguro?';setTimeout(()=>{if(del.isConnected){delete del.dataset.armed;del.textContent='Borrar';}},3000);return;}
+      delete VOICE[k];delete VBUF[k];saveVoice();renderVoice();};
+    box.appendChild(r);});}
+function storeVoice(k,blob){if(blob.size>1500000){vmsg('La grabación es demasiado larga. Usa frases de pocos segundos.');return;}
+  const rd=new FileReader();rd.onload=()=>{const b64=String(rd.result).split(',')[1]||'';ensureAudio();
+    decodeB64(b64).then(e=>{VOICE[k]=b64;if(!saveVoice()){delete VOICE[k];vmsg('No queda espacio para más grabaciones. Borra alguna.');return;}
+      VBUF[k]=e;renderVoice();playEntry(e,ctx.currentTime+.05);vmsg('Guardada: '+VSLOTS.find(x=>x[0]===k)[1]);})
+    .catch(()=>vmsg('No se pudo leer ese audio. Prueba con un archivo .m4a, .mp3 o .wav.'));};
+  rd.readAsDataURL(blob);}
+async function startRec(k){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){vmsg('Aquí no se puede grabar. Usa «Subir» con una nota de voz.');return;}
+  try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const type=['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t));
+    const mr=new MediaRecorder(stream,type?{mimeType:type}:undefined),chunks=[];
+    mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+    mr.onstop=()=>{stream.getTracks().forEach(t=>t.stop());rec=null;renderVoice();storeVoice(k,new Blob(chunks,{type:mr.mimeType||type||'audio/mp4'}));};
+    rec={mr,slot:k,timer:setTimeout(stopRec,4000)};mr.start();vmsg('Habla ahora. Se para sola a los 4 segundos.');renderVoice();
+  }catch(e){vmsg('No se pudo usar el micrófono. Revisa el permiso en Ajustes → Safari → Micrófono, o usa «Subir».');}}
+function stopRec(){if(!rec)return;clearTimeout(rec.timer);try{rec.mr.stop();}catch(e){}}
+$('#vc-file').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f&&upSlot)storeVoice(upSlot,f);};
+$('#sd-close').addEventListener('click',()=>{stopRec();});
+let flashT=0;function flash(t){const n=$('#r-flash');if(!n)return;n.textContent=t;n.hidden=false;clearTimeout(flashT);flashT=setTimeout(()=>{n.hidden=true;},2600);}
 $('#bk-copy').onclick=()=>{const t=$('#bk-out');const ok=()=>{$('#bk-msg').textContent='Copiado.';};
   try{navigator.clipboard.writeText(t.value).then(ok,()=>{t.select();$('#bk-msg').textContent='Texto seleccionado: cópialo manualmente.';});}catch(e){t.select();}};
 $('#bk-import').onclick=()=>{try{let d=JSON.parse($('#bk-in').value);if(!Array.isArray(d))d=[d];const add=d.map(sanitize);if(!add.length)throw 0;
@@ -346,7 +424,8 @@ function ensureAudio(){applySession();
     const comp=ctx.createDynamicsCompressor();comp.threshold.value=-10;comp.ratio.value=4;
     master=ctx.createGain();master.gain.value=1;master.connect(comp);comp.connect(ctx.destination);}
   if(ctx.state!=='running')ctx.resume().catch(()=>{});
-  if(!primed&&'speechSynthesis' in window){primed=true;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u);}catch(e){}}}
+  decodeCustom();decodeVoice();
+  if(S.settings.voice&&!hasRecorded()&&!primed&&'speechSynthesis' in window){primed=true;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u);}catch(e){}}}
 function tone(freq,when,dur,type='square',vol=.35){if(!ctx)return;const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;o.frequency.value=freq;
   const t=Math.max(ctx.currentTime,when);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.01);g.gain.setValueAtTime(vol,t+Math.max(.02,dur-.04));g.gain.exponentialRampToValueAtTime(.0001,t+dur);
   o.connect(g);g.connect(master);o.start(t);o.stop(t+dur+.02);
@@ -385,7 +464,33 @@ const CNT={
   ninguno:{n:'Sin sonido',f:null},
 };
 const EVENTS=[['count','Cuenta atrás (últimos 5 s)','bip'],['work','Empieza el ejercicio','pitido'],['rest','Empieza el descanso','descenso'],['round','Fin de ronda','campana'],['finish','Fin del entrenamiento','fanfarria']];
-const libFor=ev=>ev==='count'?CNT:LIB;
+/* Sonidos propios (audios que sube el usuario): se guardan en el móvil y se reproducen como los pitidos, sin bajar la música */
+const LSU='intervalos.sounds';let CUSTOM=[];const BUF={};
+try{CUSTOM=JSON.parse(localStorage.getItem(LSU)||'[]')||[];}catch(e){CUSTOM=[];}
+function saveCustom(){try{localStorage.setItem(LSU,JSON.stringify(CUSTOM));return true;}catch(e){return false;}}
+const b64ToBuf=b=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer;};
+/* Decodifica un audio, iguala su volumen y recorta el silencio del principio y del final */
+function decodeB64(b64){if(!ctx)return Promise.reject(new Error('sin audio'));
+  return new Promise((ok,ko)=>{try{const p=ctx.decodeAudioData(b64ToBuf(b64),b=>{
+      const d=b.getChannelData(0),sr=b.sampleRate;let peak=0;for(let i=0;i<d.length;i++){const v=Math.abs(d[i]);if(v>peak)peak=v;}
+      const th=peak*.08;let i0=0,i1=d.length-1;while(i0<d.length&&Math.abs(d[i0])<th)i0++;while(i1>i0&&Math.abs(d[i1])<th)i1--;
+      const off=Math.max(0,i0/sr-.03),end=Math.min(b.duration,i1/sr+.1);
+      ok({b,gain:peak>0?Math.min(6,.95/peak):1,off,len:Math.max(.05,end-off)});},e=>ko(e));if(p&&p.catch)p.catch(()=>{});}catch(e){ko(e);}});}
+function playEntry(e,t){if(!e||!ctx)return 0;const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=e.b;g.gain.value=e.gain;s.connect(g);g.connect(master);s.start(Math.max(ctx.currentTime,t),e.off,e.len);return e.len;}
+function decodeOne(c){if(BUF[c.id])return Promise.resolve(BUF[c.id]);return decodeB64(c.b64).then(e=>(BUF[c.id]=e));}
+function decodeCustom(){CUSTOM.forEach(c=>decodeOne(c).catch(()=>{}));}
+function playBuf(id,t){playEntry(BUF[id],t);}
+/* Voz grabada: una grabación por frase. Si hay alguna, sustituye a la voz del iPhone (que baja la música). */
+const LSV='intervalos.voice';let VOICE={};const VBUF={};
+try{VOICE=JSON.parse(localStorage.getItem(LSV)||'{}')||{};}catch(e){VOICE={};}
+const VSLOTS=[['prep','Prepárate'],['rest','Descanso'],['roundend','Ronda terminada'],['last','Última ronda'],['finish','Entrenamiento terminado']]
+  .concat(Array.from({length:10},(_,i)=>['ex'+(i+1),'Ejercicio '+(i+1)]));
+const hasRecorded=()=>Object.keys(VOICE).length>0;
+function saveVoice(){try{localStorage.setItem(LSV,JSON.stringify(VOICE));return true;}catch(e){return false;}}
+function decodeVoice(){for(const k of Object.keys(VOICE))if(!VBUF[k])decodeB64(VOICE[k]).then(e=>{VBUF[k]=e;}).catch(()=>{});}
+function withCustom(base){const o={};for(const[k,v]of Object.entries(base))if(k!=='ninguno')o[k]=v;
+  CUSTOM.forEach(c=>{o['u_'+c.id]={n:'Mío: '+c.name,f:t=>playBuf(c.id,t)};});o.ninguno=base.ninguno;return o;}
+const libFor=ev=>withCustom(ev==='count'?CNT:LIB);
 function sndId(ev){const d=EVENTS.find(e=>e[0]===ev)[2],id=(S.settings.snd||{})[ev];return libFor(ev)[id]?id:d;}
 const SND={};EVENTS.forEach(([ev])=>{SND[ev]=t=>{const f=libFor(ev)[sndId(ev)].f;if(f)f(t);};});
 const startSnd=p=>p.type==='work'?SND.work:p.type==='rest'?SND.rest:p.type==='roundrest'?SND.round:null;
@@ -403,7 +508,10 @@ function audioTick(){if(!R||!R.running||!S.settings.sound||!ctx)return;wakeAudio
 let voice=null,speakTimer=0;
 function pickVoice(){try{const vs=speechSynthesis.getVoices();voice=vs.find(v=>v.lang==='es-ES')||vs.find(v=>/^es/i.test(v.lang))||null;}catch(e){}}
 if('speechSynthesis' in window){pickVoice();try{speechSynthesis.onvoiceschanged=pickVoice;}catch(e){}}
-function speak(txt,delay=650){clearTimeout(speakTimer);if(!S.settings.voice||!txt||!('speechSynthesis' in window))return;
+function speak(ph,delay=650){clearTimeout(speakTimer);if(!S.settings.voice||!ph)return;
+  if(hasRecorded()){speakTimer=setTimeout(()=>{if(!ctx)return;wakeAudio();let t=ctx.currentTime+.02;
+      for(const k of ph.slots){const e=VBUF[k];if(e)t+=playEntry(e,t)+.12;}},delay);return;}
+  const txt=ph.text;if(!txt||!('speechSynthesis' in window))return;
   speakTimer=setTimeout(()=>{try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang='es-ES';u.rate=1.05;if(voice)u.voice=voice;u.onend=wakeAudio;u.onerror=wakeAudio;speechSynthesis.speak(u);}catch(e){}},delay);}
 function stopSpeech(){clearTimeout(speakTimer);try{speechSynthesis.cancel();}catch(e){}}
 
@@ -417,10 +525,11 @@ let R=null;
 const LABEL={prep:'Prepárate',work:'Ejercicio',rest:'Descanso',roundrest:'Descanso entre rondas'};
 const exName=i=>(R.c.exercises[i]&&R.c.exercises[i].name.trim())||('Ejercicio '+(i+1));
 function phaseSpeech(p){switch(p.type){
-  case'prep':return'Prepárate';
-  case'work':return(p.ex===0&&p.round>1?(p.round===R.c.rounds?'Última ronda. ':'Ronda '+p.round+'. '):'')+exName(p.ex);
-  case'rest':return'Descanso';
-  case'roundrest':return'Ronda '+(p.round-1)+' terminada. Descanso';}}
+  case'prep':return{slots:['prep'],text:'Prepárate'};
+  case'work':{const nr=p.ex===0&&p.round>1,last=nr&&p.round===R.c.rounds;
+    return{slots:(last?['last']:[]).concat(['ex'+(p.ex+1)]),text:(nr?(last?'Última ronda. ':'Ronda '+p.round+'. '):'')+exName(p.ex)};}
+  case'rest':return{slots:['rest'],text:'Descanso'};
+  case'roundrest':return{slots:['roundend','rest'],text:'Ronda '+(p.round-1)+' terminada. Descanso'};}}
 function openRun(c){R={c,phases:buildPhases(c),idx:0,running:false,endAt:0,remain:0,done:false,started:false};R.remain=R.phases[0].dur*1000;show('run');renderRun();}
 function remainingMs(){return R.running?Math.max(0,R.endAt-Date.now()):R.remain;}
 function resume(){ensureAudio();
@@ -436,7 +545,7 @@ function advance(auto){const prevEnd=R.endAt;R.idx++;
   if(auto){if(R.endAt>Date.now()){wakeAudio();playNow(startSnd(p));speak(phaseSpeech(p));}}
   else{scheduleAudio(true);playNow(startSnd(p));speak(phaseSpeech(p));}
   markBeep();renderRun();}
-function finish(auto){R.running=false;cancelSounds();wakeAudio();playNow(SND.finish);speak('Entrenamiento terminado. Buen trabajo.',auto?900:1200);
+function finish(auto){R.running=false;cancelSounds();wakeAudio();playNow(SND.finish);speak({slots:['finish'],text:'Entrenamiento terminado. Buen trabajo.'},auto?900:1200);
   R.done=true;R.started=false;R.idx=0;R.remain=R.phases[0].dur*1000;releaseWake();renderRun();}
 function skip(){if(R.idx>=R.phases.length-1){if(R.running||R.started)finish(false);return;}
   if(R.running)advance(false);else{R.idx++;R.remain=R.phases[R.idx].dur*1000;R.done=false;renderRun();}}
@@ -478,7 +587,8 @@ function arm(btn,label,armedLabel,fn){if(btn.dataset.armed){delete btn.dataset.a
 $('#r-reset').onclick=e=>arm(e.currentTarget,'Reiniciar todo','¿Seguro? Toca otra vez',resetAll);
 $('#r-exit').onclick=e=>{if(R&&(R.running||R.started))arm(e.currentTarget,null,null,exitRun);else exitRun();};
 $('#r-sound').onclick=()=>{S.settings.sound=!S.settings.sound;save();if(!S.settings.sound)cancelSounds();else{ensureAudio();scheduleAudio(true);}renderRun();};
-$('#r-voice').onclick=()=>{S.settings.voice=!S.settings.voice;save();if(!S.settings.voice)stopSpeech();else ensureAudio();renderRun();};
+$('#r-voice').onclick=()=>{S.settings.voice=!S.settings.voice;save();if(!S.settings.voice)stopSpeech();else ensureAudio();renderRun();
+  flash(!S.settings.voice?'Voz desactivada':hasRecorded()?'Voz grabada activada':'Voz activada: en iPhone baja la música mientras habla. Graba las frases en Sonidos para evitarlo.');};
 function testSound(){ensureAudio();if(!ctx)return;const t=ctx.currentTime+.05;track=false;SND.count(t);SND.count(t+.6);SND.work(t+1.2);SND.rest(t+2.3);track=true;}
 $('#r-mix').onclick=()=>{S.settings.music=S.settings.music==='remote'?'mix':'remote';save();cancelSounds();
   if(ctx){try{ctx.close();}catch(e){}ctx=null;}applySession();ensureAudio();if(R&&R.running)scheduleAudio(true);else testSound();renderRun();};
